@@ -59,6 +59,57 @@ My review:
 - Kept: the entrypoint uses the full path /venv/bin/python instead of relying on PATH; more explicit, same result.
 
 
+### Local orchestration (docker-compose.yml)
+
+- **Build secret `netrc` from `${HOME}/.netrc`:** `docker compose up --build` passes the credential to the Dockerfile's secret mount, so no token appears in compose, an ARG, ENV or the image.
+- **Removed the `./app:/app` bind mount:** the container now runs exactly the image that was built and scanned, not host files laid over `/app`.
+- **web published on `127.0.0.1:8000` only:** the app is reachable from this machine, not from the LAN.
+- **Postgres port no longer published:** web reaches db on the Compose network; nothing outside it can reach a database with default credentials.
+- **`DATABASE_URL` uses `postgresql+pg8000://` with `${POSTGRES_PASSWORD:-postgres}`:** this matches the new driver, and `up --build` works with no `.env`. A password with URL-special characters (`@`, `:`, `/`, `%`) would need percent-encoding in this URL.
+- **db `POSTGRES_PASSWORD` from the same `${POSTGRES_PASSWORD:-postgres}`:** one variable sets both sides, so they can't drift apart.
+- **db healthcheck `pg_isready -h 127.0.0.1` (exec form):** the official image's init-time server listens only on the Unix socket. A TCP check doesn't pass until the real server is up after `init.sql` has run.
+- **web `depends_on: db: condition: service_healthy`:** `db.create_all()` runs at import, so web must not start before Postgres accepts connections.
+- **web healthcheck with `/venv/bin/python` and `urllib`:** the distroless image has no curl or shell, so the check uses the Python that's already there to call `/healthz`.
+- **`develop.watch` rebuild on `./app`:** replaces the bind-mount dev loop. `docker compose watch` (or `up --watch`) rebuilds the image when anything in `app/` changes, so development still runs the hardened image.
+- **Removed `SECRET_KEY` and the `version` key:** `app.py` never reads `SECRET_KEY`, and Compose v2 ignores `version` and warns about it.
+- **`.env.example` holds only `POSTGRES_PASSWORD`:** it's the only setting a developer needs to change.
+- **New root `.gitignore`:** `.env`, `.netrc`, `.claude/settings.local.json`, `__pycache__/` and `*.pyc`, so local secrets and bytecode can't be committed by accident.
+
+**Proof from a fresh volume** (`docker compose down -v`, then `docker compose up --build -d`):
+- db reported healthy before web started. web reached `healthy` within about 4 s of polling.
+- `GET /healthz` returned `{"status":"ok"}`.
+- `POST /todos` returned `302` to `/`, and the new todo appeared once on `GET /`.
+- `docker compose ps` showed both services `(healthy)`, web on `127.0.0.1:8000->8000/tcp`, and db with no published port (`5432/tcp`).
+- The web log shows `Starting gunicorn 23.0.0`, `Using worker: gthread` and one booted worker. It also shows access-log lines for the healthcheck (`Python-urllib/3.15`) and the curl requests.
+- **SQLAlchemy 2.1.8 with Flask-SQLAlchemy 3.1.1:** `create_all`, an insert and a query all ran without errors. That covers what this app uses; it isn't a full compatibility test.
+
+## How to run it
+
+**Prerequisites**
+- Docker with Compose v2 and BuildKit (the default builder in Docker Engine 23.0 and later).
+- **Your own Chainguard Libraries pull token for Python.** `docker compose up --build` fails without it, because every Python package comes from `libraries.cgr.dev`. Create one with `chainctl auth pull-token create --repository=python --name=<name> --ttl=720h`. Put it in `~/.netrc` in this three-line format, with the identity ID as the login and the token as the password:
+
+  ```
+  machine libraries.cgr.dev
+  login <IDENTITY_ID>
+  password <PULL_TOKEN>
+  ```
+
+  Then `chmod 600 ~/.netrc`. Compose reads that file only as a build secret; it is never copied into the repo or the image.
+
+**Run**
+
+```bash
+cp .env.example .env    # optional; without it the password defaults to "postgres"
+docker compose up --build
+```
+
+Open <http://localhost:8000>.
+
+- `docker compose watch` rebuilds and restarts web when files in `app/` change.
+- `docker compose down -v` resets the database. Do this if you change `POSTGRES_PASSWORD` after the volume exists, because Postgres keeps the password set at first init.
+
+
 ## AI usage
 
 I used Claude (in claude.ai, and Claude Code with the chainguard-docs MCP server) to analyse the repo, research Chainguard's docs, plan the migration and make the changes I asked for. I reviewed and committed every change myself, and every number in this write-up comes from a tool I ran. The full account, with every prompt logged verbatim, is in [AI-USAGE.md](AI-USAGE.md).

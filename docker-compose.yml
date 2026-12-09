@@ -1,29 +1,46 @@
-version: '3.9'
 services:
   web:
     build:
       context: ./app
+      secrets:
+        - netrc
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/todos
-      SECRET_KEY: not-so-secret
+      DATABASE_URL: postgresql+pg8000://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/todos
     depends_on:
-      - db
-    volumes:
-      - ./app:/app
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    develop:
+      watch:
+        - action: rebuild
+          path: ./app
 
   db:
     image: postgres:15
-    ports:
-      - "5432:5432"
     environment:
       POSTGRES_DB: todos
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "todos"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+secrets:
+  netrc:
+    file: ${HOME}/.netrc
 
 volumes:
   postgres_data:

@@ -140,3 +140,36 @@ Then show me the image size and the configured user, and add one line per decisi
 **Note:** the prompt said "python -m gunicorn". Claude used the absolute `/venv/bin/python`, so the entrypoint doesn't depend on how PATH is resolved when the container starts.
 
 **My review:**
+
+### Step 4: Compose
+
+**Prompt:**
+
+```text
+Step: Compose. Update docker-compose.yml:
+- Remove the version key, the ./app:/app bind mount, SECRET_KEY, and the published Postgres port.
+- web: pass the credential as a build secret named netrc, from a top-level secret with file: ${HOME}/.netrc; publish 127.0.0.1:8000:8000; build DATABASE_URL with the postgresql+pg8000:// scheme from ${POSTGRES_PASSWORD:-postgres}; depends_on db with condition: service_healthy; a healthcheck that calls /healthz with python and urllib, because the image has no curl; a develop.watch rebuild on ./app.
+- db: keep postgres:15; take POSTGRES_PASSWORD from ${POSTGRES_PASSWORD:-postgres}; add an exec-form healthcheck running pg_isready -h 127.0.0.1, so the init-time server doesn't count as ready.
+Make .env.example hold only POSTGRES_PASSWORD, and add a root .gitignore listing .env, .netrc, .claude/settings.local.json, __pycache__/ and *.pyc.
+Then prove it from a fresh volume: docker compose down -v, docker compose up --build -d, wait until web is healthy, curl /healthz, add one todo with curl, show docker compose ps and the last web log lines, then docker compose down. Update WRITEUP.md, including How to run it: a reviewer needs their own Chainguard pull token in ~/.netrc, in the same three-line format, before docker compose up --build will work.
+```
+
+**Files changed:** docker-compose.yml (rewritten), .env.example (now only `POSTGRES_PASSWORD=change-me`), .gitignore (new), WRITEUP.md (new "Local orchestration" subsection with the proof results, and a re-added "How to run it" section).
+
+**Commands run:**
+
+- chainguard-docs MCP: 2 `search_docs` queries to confirm the `~/.netrc` format (`machine libraries.cgr.dev` / `login <IDENTITY_ID>` / `password <PULL_TOKEN>`) and the `chainctl auth pull-token create --repository=python` command
+- `cat -n docker-compose.yml .env.example`, `git status --short`, and `docker compose ps -a` (the old stack's db was running and web had exited)
+- `docker compose config --quiet` (valid)
+- `docker compose down -v`, which removed the old containers, the network and the `partner-se-tech-exercise_postgres_data` volume
+- `docker compose up --build -d` (output filtered to drop URLs): db became healthy, then web started
+- A loop polling `docker inspect -f '{{.State.Health.Status}}'` on the web container: `healthy` after about 4 s
+- `curl -sS http://127.0.0.1:8000/healthz` returned `{"status":"ok"}`
+- `curl -X POST -d 'title=Compose proof' -d 'description=added by curl' http://127.0.0.1:8000/todos` returned `302` to `/`. `curl / | grep -c 'Compose proof'` returned `1`.
+- `docker compose ps`: both services `(healthy)`; web on `127.0.0.1:8000->8000/tcp`; db shows `5432/tcp` with no host port
+- `docker compose logs --tail 20 web`: gunicorn 23.0.0 with the gthread worker, one worker booted, and access-log lines
+- `docker compose down`, leaving 0 containers. The volume was kept.
+
+**Note:** healthcheck intervals, timeouts and retries were Claude's choices; they're configuration, not measurements. Claude ran the proof only after you approved the plan.
+
+**My review:**
