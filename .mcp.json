@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "chainguard-docs": {
+      "type": "http",
+      "url": "https://mcp.edu.chainguard.dev/mcp"
+    }
+  }
+}
