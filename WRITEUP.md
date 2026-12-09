@@ -124,4 +124,4 @@ Open <http://localhost:8000>.
 
 ## AI usage
 
-I used Claude (in claude.ai, and Claude Code with the chainguard-docs MCP server) to analyse the repo, research Chainguard's docs, plan the migration and make the changes I asked for. I reviewed and committed every change myself, and every number in this write-up comes from a tool I ran. The full account, with every prompt logged verbatim, is in [AI-USAGE.md](AI-USAGE.md).
+I used Claude (in claude.ai, and Claude Code with the chainguard-docs MCP server) to analyse the repo, research Chainguard's docs, plan the migration and make the changes I asked for. I reviewed and committed every change myself, and every number in this write-up comes from a tool I ran. 
