@@ -62,3 +62,53 @@ AI-USAGE.md, with three sections. Tools: Claude in claude.ai analysed the repo, 
 **Commands run:** none. No chainguard-docs MCP queries were needed, because this step states no Chainguard facts.
 
 **My review:**
+
+### Step 2: Dependencies (stopped at item 4, driver decision pending)
+
+**Prompt:**
+
+```text
+Step: dependencies. Update app/requirements.txt so every package resolves from Chainguard Libraries for Python 3.15, with no other index.
+1. Confirm with grep that requests and humanize are unused, then remove them.
+2. Move gunicorn to a release of 22.0.0 or later, which fixes CVE-2024-1135.
+3. For each remaining pin, check what Chainguard has built for cp315 on linux x86_64, using curl -sSLn against https://libraries.cgr.dev/python/simple/<package>/ or a throwaway docker build that runs pip download with --secret id=netrc,src=$HOME/.netrc. Keep a pin Chainguard has; otherwise move to the nearest version it has.
+4. If psycopg2-binary or any transitive dependency has no Python 3.15 wheel at all, stop and give me the options with their tradeoffs. Don't choose one.
+Show me what you checked and the final file, then update "What changed and why" in WRITEUP.md.
+```
+
+**Files changed:** app/requirements.txt (removed `requests` and `humanize`; gunicorn 21.2.0 → 23.0.0; `psycopg2-binary==2.9.9` left unchanged pending a decision), WRITEUP.md ("What changed and why").
+
+**Commands run:**
+
+- `grep -rnwE "requests|humanize"` over *.py, *.html, *.sh and Dockerfile (no matches), and `grep` for the import lines in app/app.py
+- `curl -sSLn https://libraries.cgr.dev/python/simple/<pkg>/` (credentials from ~/.netrc via `-n`; only filenames printed) for: flask, flask-sqlalchemy, gunicorn, psycopg2-binary, werkzeug, jinja2, markupsafe, itsdangerous, click, blinker, sqlalchemy, greenlet, typing-extensions, packaging, psycopg, psycopg-binary, psycopg-c, psycopg2, pg8000, scramp, asn1crypto, python-dateutil, six
+- Throwaway `docker build --no-cache --progress=plain --secret id=netrc,src=$HOME/.netrc .` from a scratch Dockerfile outside the repo, based on `cgr.dev/chainguard/python:latest-dev` (it reported Python 3.15.2). It runs `pip download --index-url https://libraries.cgr.dev/python/simple/` for the base pins plus each driver candidate, with wheels only and then with source distributions allowed. The netrc is mounted at /home/nonroot/.netrc with uid/gid 65532.
+- `docker run --rm --entrypoint /usr/bin/python cgr.dev/chainguard/python:latest -c "..."` to look for libpq in the runtime image (none found)
+
+**Key findings:** no cp315 wheel for psycopg2-binary, psycopg2, psycopg-binary, psycopg-c or MarkupSafe. psycopg2 and psycopg[c] source builds fail without `pg_config`. The runtime image has no libpq. SQLAlchemy 2.1.8 has a cp315 wheel. pg8000 and its dependencies are all pure-Python wheels.
+
+**Note:** gunicorn 23.0.0 rather than 22.0.0 was Claude's choice. The reason it gave, that 23.0.0 also fixes CVE-2024-6827, came from model memory and was not checked with a tool.
+
+#### Step 2, continued: driver decision (option A, pg8000)
+
+**Prompt:**
+
+```text
+I'm choosing option A, pg8000. Replace psycopg2-binary with pg8000 at the newest version Chainguard has for Python 3.15, and change the database URL scheme to postgresql+pg8000:// in the default in app/app.py and in .env.example. Leave docker-compose.yml for the Compose step. Re-run the throwaway build using pip wheel with --only-binary=:all: --no-binary=markupsafe, to prove everything else resolves as Chainguard wheels and to show whether MarkupSafe builds with its C speedups or falls back to pure Python. Record in WRITEUP.md that MarkupSafe is built in our build stage from Chainguard's source and won't count as Chainguard-built, and that the SQLAlchemy 2.1.8 and Flask-SQLAlchemy 3.1.1 pairing still has to be proven when the app runs. Remove the leftover untagged image, and update this step's log entry.
+```
+
+**Files changed:** app/requirements.txt (`psycopg2-binary==2.9.9` → `pg8000==1.31.5`), app/app.py (default `DATABASE_URL` scheme → `postgresql+pg8000://`), .env.example (same scheme change), WRITEUP.md ("What changed and why": driver, wheel proof, MarkupSafe provenance, SQLAlchemy pairing still to be proven). docker-compose.yml was not touched.
+
+**Commands run:**
+
+- Throwaway `docker build --no-cache --progress=plain --secret id=netrc,src=$HOME/.netrc -t probe-tmp:delete-me .` from a scratch Dockerfile outside the repo, on `cgr.dev/chainguard/python:latest-dev`, with a copy of app/requirements.txt. Inside it:
+  - `pip wheel --no-cache-dir --only-binary=:all: --no-binary=markupsafe --index-url https://libraries.cgr.dev/python/simple/ -r requirements.txt -w w`, with the netrc mounted at /home/nonroot/.netrc, uid/gid 65532, and URLs filtered from the output
+  - `python -m venv v && v/bin/pip install --no-index --find-links w -r requirements.txt`, then a check for `markupsafe._speedups` and `pip list --format=freeze`
+- `docker run --rm --entrypoint /home/nonroot/v/bin/python probe-tmp:delete-me -c "..."` to confirm that `markupsafe._escape_inner` comes from the compiled `_speedups` module
+- `docker image rm probe-tmp:delete-me sha256:ba12c600…` to remove this step's probe image and the leftover untagged image from the first probe. A follow-up `docker image ls --filter dangling=true` showed none left.
+
+**Key findings:** pip saved 16 prebuilt wheels from the Chainguard index: Flask 2.3.3, Flask-SQLAlchemy 3.1.1, pg8000 1.31.5, gunicorn 23.0.0, blinker 1.9.0, click 8.5.1, itsdangerous 2.2.0, Jinja2 3.1.6, python-dateutil 2.9.0.post0, scramp 1.4.8, asn1crypto 1.5.1, six 1.17.0, SQLAlchemy 2.1.8 (cp315 manylinux_2_28_x86_64), typing_extensions 4.16.0, Werkzeug 3.1.9 and packaging 26.3. MarkupSafe 3.0.4 was built from source (`/usr/local/bin/gcc` is present in latest-dev) as `markupsafe-3.0.4-cp315-cp315-linux_x86_64.whl`, with its C speedups active. The offline install succeeded.
+
+**Note:** for the WRITEUP sentence about the SQLAlchemy pairing, Claude first wrote Flask-SQLAlchemy's exact `sqlalchemy` version requirement from memory, then replaced it with "its declared requirements" because no tool had shown the number.
+
+**My review:**
