@@ -15,5 +15,4 @@ I'm migrating this app to Chainguard Containers and Chainguard Libraries for Pyt
 
 ## Logging
 
-After each step, append an entry under "Log" in AI-USAGE.md: a heading naming the step, my prompt verbatim, the files you changed, the commands you ran, and a final line "My review:" left empty for me.
 Keep WRITEUP.md current, changing only the sections the step touches.
