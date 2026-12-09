@@ -173,3 +173,104 @@ Then prove it from a fresh volume: docker compose down -v, docker compose up --b
 **Note:** healthcheck intervals, timeouts and retries were Claude's choices; they're configuration, not measurements. Claude ran the proof only after you approved the plan.
 
 **My review:**
+
+### Step 5: Results
+
+**Prompt:**
+
+````text
+Step: results. Below is output from commands I ran myself. Fill the After column of the Results table and the "How I verified it" section of WRITEUP.md from this output only, quoting numbers exactly. If anything here contradicts a claim already in WRITEUP.md, tell me instead of changing the claim.
+
+
+
+[+] Building 3.1s (21/21) FINISHED                                                                                                                                 
+ => [internal] load local bake definitions                                                                                                                    0.0s
+ => => reading from stdin 640B                                                                                                                                0.0s
+ => [internal] load build definition from Dockerfile                                                                                                          0.0s
+ => => transferring dockerfile: 1.34kB                                                                                                                        0.0s
+ => resolve image config for docker-image://docker.io/docker/dockerfile:1                                                                                     0.6s
+ => CACHED docker-image://docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183                               0.1s
+ => => resolve docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183                                          0.1s
+ => [internal] load metadata for cgr.dev/chainguard/python:latest                                                                                             0.7s
+ => [internal] load metadata for cgr.dev/chainguard/python:latest-dev                                                                                         0.7s
+ => [internal] load .dockerignore                                                                                                                             0.0s
+ => => transferring context: 64B                                                                                                                              0.0s
+ => [internal] load build context                                                                                                                             0.0s
+ => => transferring context: 233B                                                                                                                             0.0s
+ => [stage-1 1/6] FROM cgr.dev/chainguard/python:latest@sha256:132d5a4bcae283946e429b5f727acd8e13188c56d8cc0dc86a9c4e4c7be50797                               0.1s
+ => => resolve cgr.dev/chainguard/python:latest@sha256:132d5a4bcae283946e429b5f727acd8e13188c56d8cc0dc86a9c4e4c7be50797                                       0.1s
+ => [build 1/5] FROM cgr.dev/chainguard/python:latest-dev@sha256:4ce2a816a359b0fd231a23361edaa15284143d2209bfc3e85ea4fca8a4dfc8d5                             0.1s
+ => => resolve cgr.dev/chainguard/python:latest-dev@sha256:4ce2a816a359b0fd231a23361edaa15284143d2209bfc3e85ea4fca8a4dfc8d5                                   0.1s
+ => CACHED [stage-1 2/6] WORKDIR /app                                                                                                                         0.0s
+ => CACHED [build 2/5] WORKDIR /app                                                                                                                           0.0s
+ => CACHED [build 3/5] RUN python -m venv --without-pip /app/venv                                                                                             0.0s
+ => CACHED [build 4/5] COPY requirements.txt .                                                                                                                0.0s
+ => CACHED [build 5/5] RUN --mount=type=secret,id=netrc,target=/home/nonroot/.netrc,uid=65532,gid=65532     pip --python /app/venv/bin/python install         0.0s
+ => CACHED [stage-1 3/6] COPY --from=build /app/venv /venv                                                                                                    0.0s
+ => CACHED [stage-1 4/6] COPY app.py .                                                                                                                        0.0s
+ => CACHED [stage-1 5/6] COPY templates/ templates/                                                                                                           0.0s
+ => CACHED [stage-1 6/6] COPY static/ static/                                                                                                                 0.0s
+ => exporting to image                                                                                                                                        0.4s
+ => => exporting layers                                                                                                                                       0.0s
+ => => exporting manifest sha256:efc62eb6dc442babf09cc3e8d950007a942ec77e68342cebdcbb6d5b4e26f7d5                                                             0.0s
+ => => exporting config sha256:54d3bda617d31f7b3834bd872f1c126ceea31e05e3d413b26291de91e2b234fa                                                               0.0s
+ => => exporting attestation manifest sha256:09ca5d268d5ecd4dd02bb5b522183258a93f8b0e70c35ff6e646e968155988c9                                                 0.0s
+ => => exporting manifest list sha256:0782d8ad6c1662d8c28f024c426550aac625c8f94d2d338f26c8cba68bb16cf6                                                        0.0s
+ => => naming to docker.io/library/partner-se-tech-exercise-web:latest                                                                                        0.0s
+ => => unpacking to docker.io/library/partner-se-tech-exercise-web:latest                                                                                     0.0s
+ => resolving provenance for metadata file                                                                                                                    0.0s
+[+] up 4/4
+ ✔ Image partner-se-tech-exercise-web       Built                                                                                                              3.4s
+ ✔ Network partner-se-tech-exercise_default Created                                                                                                            0.0s
+ ✔ Container partner-se-tech-exercise-db-1  Healthy                                                                                                            5.8s
+ ✔ Container partner-se-tech-exercise-web-1 Started                                                                                                            6.2s
+ ✔ Loaded image                                                                                                               partner-se-tech-exercise-web:latest
+ ✔ Parsed image                                                                           sha256:54d3bda617d31f7b3834bd872f1c126ceea31e05e3d413b26291de91e2b234fa
+ ✔ Cataloged contents                                                                            5d0a74b9ea40d9915dad11efc9695658cd33f532c3d95b9f9f6ee46cecd970ad
+   ├── ✔ Packages                        [48 packages]  
+   ├── ✔ Executables                     [151 executables]  
+   ├── ✔ File metadata                   [1,897 locations]  
+   └── ✔ File digests                    [1,897 files]  
+ ✔ Scanned for vulnerabilities     [4 vulnerability matches]  
+   ├── by severity: 0 critical, 0 high, 1 medium, 2 low, 1 negligible
+   └── by status:   1 fixed, 3 not-fixed, 0 ignored 
+
+      2 Low
+      1 Medium
+      1 Negligible
+150MB
+65532
+OCI runtime exec failed: exec failed: unable to start container process: exec: "sh": executable file not found in $PATH
+False
+Unable to find image 'cgr.dev/chainguard/cosign:latest' locally
+latest: Pulling from chainguard/cosign
+aec145734a18: Pull complete 
+8657ab5cd799: Pull complete 
+ed75dd17b744: Pull complete 
+c8610f6b4aed: Pull complete 
+11fe3396aaed: Pull complete 
+472b84057050: Pull complete 
+4f32004d9781: Pull complete 
+bb46be6c6209: Pull complete 
+Digest: sha256:116d440c7e3dcc00600e675c39c647a26d856433e97ad5aef8d78068c477f13a
+Status: Downloaded newer image for cgr.dev/chainguard/cosign:latest
+
+Verification for cgr.dev/chainguard/python:latest --
+The following checks were performed on each of these signatures:
+  - The cosign claims were validated
+  - Existence of the claims in the transparency log was verified offline
+  - The code-signing certificate was verified using trusted certificate authority certificates
+signature verified
+[+] down 3/3
+ ✔ Container partner-se-tech-exercise-web-1 Removed                                                                                                            1.1s
+ ✔ Container partner-se-tech-exercise-db-1  Removed                                                                                                            0.4s
+ ✔ Network partner-se-tech-exercise_default Removed
+````
+
+**Files changed:** WRITEUP.md (After column of the Results table; new "How I verified it" section placed before "How to run it").
+
+**Commands run:** none against Docker or the network. Claude ran a `grep` on WRITEUP.md to cross-check existing claims, a short `python3` script that replaced the eight `TODO` cells in the table, and `sed` to print the table. Every value came from the pasted output.
+
+**Not used:** the line `False` in the output. The command that produced it wasn't shown, so Claude left it out rather than guess what it means.
+
+**My review:**

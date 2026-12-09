@@ -7,14 +7,14 @@ Scanned with grype 0.122.1. Before column measured 09/12/2026.
 
 | Metric | Before (original image) | After (Chainguard image) |
 |---|---|---|
-| Critical CVEs | 16 | TODO |
-| High CVEs | 138 | TODO |
-| Medium CVEs | 115 | TODO |
-| Low CVEs | 17 | TODO |
-| Negligible CVEs | 100 | TODO |
-| Image size | 352MB | TODO |
-| Runs as | root (uid 0) | TODO |
-| Shell present | Yes | TODO |
+| Critical CVEs | 16 | 0 |
+| High CVEs | 138 | 0 |
+| Medium CVEs | 115 | 1 |
+| Low CVEs | 17 | 2 |
+| Negligible CVEs | 100 | 1 |
+| Image size | 352MB | 150MB |
+| Runs as | root (uid 0) | uid 65532 |
+| Shell present | Yes | No |
 
 ## What changed and why
 
@@ -82,6 +82,18 @@ My review:
 - `docker compose ps` showed both services `(healthy)`, web on `127.0.0.1:8000->8000/tcp`, and db with no published port (`5432/tcp`).
 - The web log shows `Starting gunicorn 23.0.0`, `Using worker: gthread` and one booted worker. It also shows access-log lines for the healthcheck (`Python-urllib/3.15`) and the curl requests.
 - **SQLAlchemy 2.1.8 with Flask-SQLAlchemy 3.1.1:** `create_all`, an insert and a query all ran without errors. That covers what this app uses; it isn't a full compatibility test.
+
+## How I verified it
+
+I ran all of these checks myself. The figures below are quoted exactly from their output.
+
+- **Build:** `docker compose up --build` finished `(21/21)`. The runtime stage was based on `cgr.dev/chainguard/python:latest@sha256:132d5a4bcae283946e429b5f727acd8e13188c56d8cc0dc86a9c4e4c7be50797` and the build stage on `cgr.dev/chainguard/python:latest-dev@sha256:4ce2a816a359b0fd231a23361edaa15284143d2209bfc3e85ea4fca8a4dfc8d5`. Every Dockerfile step was `CACHED`, including the pip install, so this run didn't download from Chainguard Libraries again; the earlier builds in this write-up did. The image was named `partner-se-tech-exercise-web:latest`, config `sha256:54d3bda617d31f7b3834bd872f1c126ceea31e05e3d413b26291de91e2b234fa`. db reported `Healthy` and web `Started`.
+- **Vulnerability scan (grype):** grype parsed the same image (`sha256:54d3bda617d31f7b3834bd872f1c126ceea31e05e3d413b26291de91e2b234fa`) and catalogued `48 packages`. It reported `4 vulnerability matches`: `0 critical, 0 high, 1 medium, 2 low, 1 negligible`. By status: `1 fixed, 3 not-fixed, 0 ignored`.
+- **Image size:** `150MB`.
+- **User:** `65532`.
+- **No shell:** trying to run `sh` in the container failed with `exec: "sh": executable file not found in $PATH`.
+- **Base image signature (cosign):** cosign verified the signature for `cgr.dev/chainguard/python:latest`. It reported that the cosign claims were validated, that the claims' existence in the transparency log was verified offline, and that the code-signing certificate was verified against trusted certificate authority certificates. The output doesn't show which digest was verified, so it doesn't by itself prove that the `@sha256:132d5a4b…` digest above is the one that was checked.
+- **Teardown:** `docker compose down` removed both containers and the network.
 
 ## How to run it
 
