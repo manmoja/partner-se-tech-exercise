@@ -27,11 +27,36 @@ Scanned with grype 0.122.1. Before column measured 09/12/2026.
 - **Proof it resolves from Chainguard wheels.** In a throwaway build on `python:latest-dev` (Python 3.15.2), `pip wheel --only-binary=:all: --no-binary=markupsafe --index-url https://libraries.cgr.dev/python/simple/` downloaded all 16 other packages as prebuilt Chainguard wheels. Only SQLAlchemy 2.1.8 is platform-specific (`cp315-cp315-manylinux_2_28_x86_64`); the rest are pure Python. greenlet is not pulled in. An offline `pip install --no-index` from those wheels succeeded.
 - **MarkupSafe 3.0.4 is built in our build stage from Chainguard's source distribution.** Chainguard Libraries has no cp315 wheel for it. The source comes from Chainguard's index, but the wheel is compiled by our builder, so **it won't count as Chainguard-built** in provenance checks. The `latest-dev` image has gcc, so it builds with its C speedups (`markupsafe-3.0.4-cp315-cp315-linux_x86_64.whl`; `markupsafe._speedups` loads and handles escaping) rather than falling back to pure Python. The runtime image will need only the built extension, not gcc.
 
-
 My review:
 - Checked: read `git diff app/requirements.txt`: requests and humanize removed, gunicorn 21.2.0 to 23.0.0, psycopg2-binary left pending a decision. Re-ran grep for requests and humanize across app/: no matches. 
 - Kept: gunicorn 23.0.0 rather than 22.0.0. Claude Code said its CVE-2024-6827 reasoning came from memory, so I checked the Snyk advisory: only 23.0.0 and later fix it.
 - Switched the Postgres driver to pg8000 (option A). The free Chainguard image only comes in Python 3.15, and no Postgres driver on Chainguard Libraries has a 3.15 wheel yet. 
+
+
+### Container image (app/Dockerfile)
+
+- **Two stages, `python:latest-dev` → `python:latest`:** pip, the shell and gcc stay in the build stage; the shipped image is distroless.
+- **Venv created with `--without-pip`, filled with `pip --python /app/venv/bin/python`:** the builder's own pip installs into the venv, so pip never reaches the runtime image.
+- **`--index-url https://libraries.cgr.dev/python/simple/` only, no extra index:** every package must come from Chainguard Libraries, or the build fails.
+- **`--only-binary=:all: --no-binary=markupsafe`:** any package without a Chainguard wheel fails the build instead of being compiled quietly. MarkupSafe is the one named exception.
+- **netrc mounted as a BuildKit secret for that one RUN (`uid/gid=65532`):** the credential never lands in a layer, ARG, ENV or image history, and the nonroot builder can read it.
+- **`--no-cache-dir`:** no pip cache left in the build stage.
+- **Venv copied to `/venv` with `/venv/bin` first on PATH:** the app's packages come before the system Python's.
+- **ENTRYPOINT uses the absolute `/venv/bin/python -m gunicorn` (exec form):** the runtime has no shell, so `entrypoint.sh` is deleted. The absolute path doesn't depend on how PATH is looked up when the container starts.
+- **gunicorn instead of `python app.py`:** the Flask dev server with `debug=True` on 0.0.0.0 exposed the Werkzeug debugger, which allows remote code execution.
+- **`--workers 1 --threads 4`:** `db.create_all()` runs when `app.py` is imported, once per worker process. Several workers booting together would each run their own check-then-create against an empty database and could race, so one boot fails on a duplicate table. One worker runs it exactly once, and 4 threads still serve concurrent requests.
+- **`--access-logfile -`:** access logs go to stdout, where `docker compose logs` picks them up.
+- **Only `app.py`, `templates/` and `static/` copied, plus `app/.dockerignore` (`.env`, `__pycache__/`, `*.pyc`):** no Dockerfile, secrets or bytecode in the image. The copied files stay root-owned, so the app user can't modify its own code.
+- **`PYTHONDONTWRITEBYTECODE=1`, `PYTHONUNBUFFERED=1`:** no `.pyc` writes into the read-only app directory, and logs appear immediately.
+- **`USER 65532`:** states the nonroot user explicitly, rather than relying on the base image's default.
+- **`EXPOSE 8000`:** documents the gunicorn port.
+- **Removed `curl`, `vim`, `netcat-traditional`, `FLASK_ENV` and `FLASK_APP`:** the app needs none of them. The tools help an attacker after a break-in, `FLASK_ENV` is deprecated, and gunicorn doesn't read `FLASK_APP`.
+- **`app.py` `__main__` debug only when `FLASK_DEBUG=1`:** running `python app.py` locally no longer turns on the debugger by default.
+
+My review:
+- Checked: read the full `git diff app/`: two stages, latest-dev to build and latest to run; pip only in the build stage, using the Chainguard index and the netrc secret mount; only app.py, templates/ and static/ copied into the runtime stage; entrypoint.sh deleted; .dockerignore added; app.py changed only in its __main__ block. grep finds no extra-index-url or pypi in the Dockerfile.
+- Verified: todo:after is 150MB (352MB before) and runs as user 65532. `docker history --no-trunc` doesn't mention netrc, so the credential never reached the final image's history.
+- Kept: the entrypoint uses the full path /venv/bin/python instead of relying on PATH; more explicit, same result.
 
 
 ## AI usage

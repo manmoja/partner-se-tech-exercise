@@ -112,3 +112,31 @@ I'm choosing option A, pg8000. Replace psycopg2-binary with pg8000 at the newest
 **Note:** for the WRITEUP sentence about the SQLAlchemy pairing, Claude first wrote Flask-SQLAlchemy's exact `sqlalchemy` version requirement from memory, then replaced it with "its declared requirements" because no tool had shown the number.
 
 **My review:**
+
+### Step 3: Two-stage Dockerfile
+
+**Prompt:**
+
+```text
+Step: Dockerfile. Rewrite app/Dockerfile as a two-stage build.
+Build stage, cgr.dev/chainguard/python:latest-dev: create a venv at /app/venv with --without-pip; install requirements with pip --python /app/venv/bin/python, --no-cache-dir, --only-binary=:all: and --no-binary=markupsafe (MarkupSafe has no Python 3.15 wheel yet), from --index-url https://libraries.cgr.dev/python/simple/ only, with the credential mounted for that one RUN as --mount=type=secret,id=netrc,target=/home/nonroot/.netrc,uid=65532,gid=65532.
+Runtime stage, cgr.dev/chainguard/python:latest: copy the venv to /venv and put /venv/bin first on PATH; copy only app.py, templates/ and static/; set PYTHONDONTWRITEBYTECODE=1 and PYTHONUNBUFFERED=1; USER 65532; EXPOSE 8000; an exec-form ENTRYPOINT that runs python -m gunicorn on 0.0.0.0:8000 with 1 worker, 4 threads and the access log on stdout.
+No curl, vim, netcat or FLASK_ENV. Delete app/entrypoint.sh, add app/.dockerignore listing .env, __pycache__/ and *.pyc, and in app.py change only the __main__ block so debug is on only when FLASK_DEBUG=1.
+Build with: docker build --pull --secret id=netrc,src=$HOME/.netrc -t todo:after app/
+Then show me the image size and the configured user, and add one line per decision to WRITEUP.md, including why one worker avoids the db.create_all() race.
+```
+
+**Files changed:** app/Dockerfile (rewritten as two stages), app/.dockerignore (new), app/app.py (`__main__` block only: `debug=os.getenv('FLASK_DEBUG') == '1'`), app/entrypoint.sh (deleted), WRITEUP.md (new "Container image (app/Dockerfile)" subsection under "What changed and why").
+
+**Commands run:**
+
+- `cat app/entrypoint.sh && rm app/entrypoint.sh && git status --short`
+- `docker build --pull --secret id=netrc,src=$HOME/.netrc -t todo:after app/` (output filtered to drop URLs). It succeeded: 16 Chainguard wheels downloaded, and MarkupSafe 3.0.4 built from source as a cp315 wheel.
+- `docker image ls todo:after --format ...` reported 150MB. In the same listing, `todo:before` is 352MB.
+- `docker image inspect todo:after -f '{{.Config.User}} ...'` reported user `65532`, the exec-form entrypoint as written, and workdir `/app`
+- `docker run --rm --entrypoint /venv/bin/python todo:after -c "import flask, flask_sqlalchemy, sqlalchemy, pg8000, gunicorn, markupsafe._speedups; ..."` printed `imports ok 2.1.8`. This checks imports only; it doesn't prove the app runs.
+- No chainguard-docs MCP queries this step. The image names, `latest`/`latest-dev`, nonroot uid 65532, the secret-mount form and the `--without-pip` + `pip --python` pattern were checked with the MCP in Steps 0 and 2.
+
+**Note:** the prompt said "python -m gunicorn". Claude used the absolute `/venv/bin/python`, so the entrypoint doesn't depend on how PATH is resolved when the container starts.
+
+**My review:**
